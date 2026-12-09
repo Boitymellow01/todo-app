@@ -1,12 +1,18 @@
 import { supabase } from '../supabase'
 
 export default function Dashboard({ user }) {
+  async function logOut() {
+    sessionStorage.setItem('signedOut', '1') // read by the login page
+    const { error } = await supabase.auth.signOut()
+    if (error) sessionStorage.removeItem('signedOut')
+  }
+
   return (
     <div className="dashboard">
       <header>
         <strong>To-Do Lists</strong>
         <span>{user.email}</span>
-        <button onClick={() => supabase.auth.signOut()}>Log out</button>
+        <button onClick={logOut}>Log out</button>
       </header>
       <div className="panes">
         {/* Lists go here: src/features/lists */}
