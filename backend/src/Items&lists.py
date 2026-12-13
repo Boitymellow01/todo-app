@@ -1,138 +1,114 @@
-from __future__ import annotations
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import ListCard from "./ListCard";
+import ConfirmDialog from "./ConfirmDialog";
+import "./dashboard.css";
 
-from dataclasses import dataclass, field
-from typing import Callable
-import uuid
+export default function Dashboard() {
+  const [lists, setLists] = useState([]);
+  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const [error, setError] = useState("");
+  const [newName, setNewName] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState(null);
 
+  useEffect(() => {
+    api.getLists()
+      .then((data) => { setLists(data); setStatus("ready"); })
+      .catch((e) => { setError(e.message); setStatus("error"); });
+  }, []);
 
-STRIKETHROUGH = "\033[9m"
-RESET = "\033[0m"
+  const patchList = (id, fn) =>
+    setLists((prev) => prev.map((l) => (l.id === id ? fn(l) : l)));
 
+  // Each action calls the server first, then updates the screen with what
+  // the server confirmed. If the request fails, the error shows and nothing changes.
+  const actions = {
+    async renameList(id, name) {
+      const updated = await api.renameList(id, name);
+      patchList(id, (l) => ({ ...l, name: updated.name }));
+    },
+    async addItem(listId, text) {
+      const item = await api.addItem(listId, text);
+      patchList(listId, (l) => ({ ...l, items: [...l.items, item] }));
+    },
+    async editItem(listId, id, text) {
+      const item = await api.editItem(id, text);
+      patchList(listId, (l) => ({ ...l, items: l.items.map((i) => (i.id === id ? item : i)) }));
+    },
+    async setDone(listId, id, done) {
+      const item = await api.setDone(id, done);
+      patchList(listId, (l) => ({ ...l, items: l.items.map((i) => (i.id === id ? item : i)) }));
+    },
+    async deleteItem(listId, id) {
+      await api.deleteItem(id);
+      patchList(listId, (l) => ({ ...l, items: l.items.filter((i) => i.id !== id) }));
+    },
+  };
 
-@dataclass
-class Item:
-    text: str
-    done: bool = False
-    item_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+  async function createList(e) {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name) return setCreateError("List name cannot be empty.");
+    try {
+      const list = await api.createList(name);
+      setLists((prev) => [...prev, { ...list, items: list.items ?? [] }]);
+      setNewName("");
+      setCreateError("");
+    } catch (err) {
+      setCreateError(err.message);
+    }
+  }
 
-    def display(self) -> str:
-        if self.done:
-            return f"[x] {STRIKETHROUGH}{self.text}{RESET}"
-        return f"[ ] {self.text}"
+  async function confirmDelete() {
+    const list = pendingDelete;
+    try {
+      await api.deleteList(list.id);
+      setLists((prev) => prev.filter((l) => l.id !== list.id));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPendingDelete(null);
+    }
+  }
 
+  return (
+    <main className="dashboard">
+      <h1>Your lists</h1>
 
-@dataclass
-class TodoList:
-    owner: str
-    name: str
-    items: list[Item] = field(default_factory=list)
-    list_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+      <form onSubmit={createList} className="new-list">
+        <input
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          placeholder="Name a new list, e.g. Groceries"
+          aria-label="New list name"
+        />
+        <button className="btn btn-primary" type="submit">Create list</button>
+        {createError && <p className="field-error" role="alert">{createError}</p>}
+      </form>
 
-    @property
-    def open_count(self) -> int:
-        return sum(1 for item in self.items if not item.done)
+      {status === "loading" && <p className="empty">Loading your lists…</p>}
+      {status === "error" && <p className="field-error" role="alert">{error}</p>}
+      {status === "ready" && error && <p className="field-error" role="alert">{error}</p>}
+      {status === "ready" && lists.length === 0 && (
+        <p className="empty">You have no lists yet. Create your first one above.</p>
+      )}
 
-    def sorted_items(self) -> list[Item]:
-        """Show open items first, followed by completed items."""
-        return sorted(self.items, key=lambda item: item.done)
+      <div className="lists">
+        {lists.map((list) => (
+          <ListCard key={list.id} list={list} actions={actions} onAskDelete={setPendingDelete} />
+        ))}
+      </div>
 
-    def add_item(self, text: str) -> Item:
-        cleaned = text.strip()
-        if not cleaned:
-            raise ValueError("Item text cannot be empty.")
-        item = Item(text=cleaned)
-        self.items.append(item)
-        return item
-
-    def _get_item(self, item_id: str) -> Item:
-        for item in self.items:
-            if item.item_id == item_id:
-                return item
-        raise KeyError(f"Item '{item_id}' not found in list '{self.name}'.")
-
-    def edit_item(self, item_id: str, new_text: str) -> None:
-        cleaned = new_text.strip()
-        if not cleaned:
-            raise ValueError("Item text cannot be empty.")
-        self._get_item(item_id).text = cleaned
-
-    def set_done(self, item_id: str, done: bool) -> None:
-        self._get_item(item_id).done = done
-
-    def toggle_done(self, item_id: str) -> bool:
-        item = self._get_item(item_id)
-        item.done = not item.done
-        return item.done
-
-    def delete_item(self, item_id: str) -> None:
-        item = self._get_item(item_id)
-        self.items.remove(item)
-
-
-class ListManager:
-    def __init__(self) -> None:
-        self._lists: dict[str, TodoList] = {}
-
-    def create_list(self, owner: str, name: str) -> TodoList:
-        cleaned = name.strip()
-        if not cleaned:
-            raise ValueError("List name cannot be empty.")
-        todo_list = TodoList(owner=owner, name=cleaned)
-        self._lists[todo_list.list_id] = todo_list
-        return todo_list
-
-    def get_user_lists(self, owner: str) -> list[TodoList]:
-        """Return only lists owned by `owner`."""
-        return [lst for lst in self._lists.values() if lst.owner == owner]
-
-    def get_list(self, owner: str, list_id: str) -> TodoList:
-        todo_list = self._lists.get(list_id)
-        if todo_list is None or todo_list.owner != owner:
-            raise PermissionError(
-                f"List '{list_id}' not found or does not belong to user '{owner}'."
-            )
-        return todo_list
-
-    def rename_list(self, owner: str, list_id: str, new_name: str) -> None:
-        cleaned = new_name.strip()
-        if not cleaned:
-            raise ValueError("List name cannot be empty.")
-        todo_list = self.get_list(owner, list_id)
-        todo_list.name = cleaned
-
-    def delete_list(
-        self,
-        owner: str,
-        list_id: str,
-        confirm_fn: Callable[[TodoList], bool],
-    ) -> bool:
-        """Delete a list only after `confirm_fn` returns True."""
-        todo_list = self.get_list(owner, list_id)
-        if not confirm_fn(todo_list):
-            return False
-        del self._lists[list_id]
-        return True
-
-
-def render_user_lists(manager: ListManager, owner: str) -> None:
-    user_lists = manager.get_user_lists(owner)
-    print(f"\n=== Lists for {owner} ({len(user_lists)}) ===")
-    if not user_lists:
-        print("  (No lists)")
-        return
-
-    for lst in user_lists:
-        print(f"\n• {lst.name} [{lst.list_id}] — {lst.open_count} open")
-        if not lst.items:
-            print("    (No items)")
-            continue
-        for item in lst.sorted_items():
-            print(f"    {item.item_id}: {item.display()}")
-
-
-def confirm_delete(todo_list: TodoList) -> bool:
-    answer = input(
-        f"Delete list '{todo_list.name}' with {len(todo_list.items)} item(s)? [y/N]: "
-    ).strip().lower()
-    return answer in {"y", "yes"}
-
+      {pendingDelete && (
+        <ConfirmDialog
+          title={`Delete "${pendingDelete.name}"?`}
+          message={`This also deletes its ${pendingDelete.items.length} item(s). You can't undo this.`}
+          confirmLabel="Delete list"
+          onConfirm={confirmDelete}
+          onCancel={() => setPendingDelete(null)}
+        />
+      )}
+    </main>
+  );
+}
