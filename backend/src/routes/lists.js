@@ -1,5 +1,5 @@
 import express from 'express'
-import { AppError, SupabaseListManager } from '../listsManager.js'
+import { AppError, SupabaseListManager } from '../ListManager.js'
 
 const router = express.Router()
 const manager = new SupabaseListManager()

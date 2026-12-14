@@ -16,9 +16,9 @@ export class AppError extends Error {
 
 export function getSupabaseClient() {
   const url = process.env.SUPABASE_URL
-  const key = process.env.SUPABASE_SECRET_KEY
+  const key = process.env.API_URL
   if (!url || !key) {
-    throw new Error('Missing SUPABASE_URL or SUPABASE_SECRET_KEY in .env')
+    throw new Error('Missing SUPABASE_URL or API_URL in .env')
   }
   return createClient(url, key)
 }
@@ -65,7 +65,7 @@ export class SupabaseListManager {
         .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
         .sort((a, b) => Number(a.done) - Number(b.done))
         .map((i) => ({
-          item_id: i.id,
+          id: i.id,
           text: i.text,
           done: i.done,
         }))
@@ -73,6 +73,7 @@ export class SupabaseListManager {
       const openCount = items.filter((i) => !i.done).length
 
       return {
+        id: row.id,
         list_id: row.id,
         owner_id: ownerId,
         name: row.name,
@@ -97,6 +98,7 @@ export class SupabaseListManager {
 
     if (error) throw new AppError(error.message, 500)
     return {
+      id: data.id,
       list_id: data.id,
       owner_id: ownerId,
       name: data.name,
@@ -135,7 +137,7 @@ export class SupabaseListManager {
     if (error) throw new AppError(error.message, 500)
   }
 
-  // --- Items ---
+  //  Items 
 
   async addItem(ownerId, listId, text) {
     const cleaned = (text ?? '').trim()
@@ -152,7 +154,7 @@ export class SupabaseListManager {
       .single()
 
     if (error) throw new AppError(error.message, 500)
-    return { item_id: data.id, text: data.text, done: data.done }
+    return { id: data.id, item_id: data.id, text: data.text, done: data.done }
   }
 
   async editItem(ownerId, listId, itemId, newText) {
@@ -177,7 +179,7 @@ export class SupabaseListManager {
     if (!data || data.length === 0) {
       throw new AppError('Item not found.', 404)
     }
-    return { item_id: data[0].id, text: data[0].text, done: data[0].done }
+    return { id: data[0].id, item_id: data[0].id, text: data[0].text, done: data[0].done }
   }
 
   async toggleDone(ownerId, listId, itemId) {
@@ -206,7 +208,7 @@ export class SupabaseListManager {
       .eq('list_id', listId)
 
     if (updateError) throw new AppError(updateError.message, 500)
-    return { item_id: itemId, done: newState }
+    return { id: itemId, item_id: itemId, done: newState }
   }
 
   async deleteItem(ownerId, listId, itemId) {
