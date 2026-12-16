@@ -1,13 +1,26 @@
-import { createClient } from '@supabase/supabase-js'
+import { getSupabaseClient } from './ListManager.js'
 
-const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY)
+let authClient
+const client = () => (authClient ??= getSupabaseClient())
 
-// Rejects requests without a valid login token
+// Rejects requests without a valid login token.
+// On success it sets req.user and req.token (the user's own access token,
+// which the list routes pass to Supabase so Row Level Security applies).
 export async function requireAuth(req, res, next) {
-  const token = req.headers.authorization?.replace('Bearer ', '')
-  if (!token) return res.status(401).json({ error: 'Log in first.' })
-  const { data, error } = await supabase.auth.getUser(token)
-  if (error) return res.status(401).json({ error: 'Your session has expired. Log in again.' })
-  req.user = data.user
-  next()
+  try {
+    const header = req.headers.authorization ?? ''
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : ''
+    if (!token) return res.status(401).json({ error: 'Log in first.' })
+
+    const { data, error } = await client().auth.getUser(token)
+    if (error || !data?.user) {
+      return res.status(401).json({ error: 'Your session has expired. Log in again.' })
+    }
+    req.user = data.user
+    req.token = token
+    next()
+  } catch (err) {
+    console.error('Auth check failed:', err)
+    res.status(500).json({ error: 'Could not verify your login. Try again.' })
+  }
 }

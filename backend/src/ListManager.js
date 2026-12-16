@@ -14,13 +14,28 @@ export class AppError extends Error {
   }
 }
 
-export function getSupabaseClient() {
+const NAME_MAX = 100
+const TEXT_MAX = 500
+
+function clean(value, label, max) {
+  const cleaned = (typeof value === 'string' ? value : '').trim()
+  if (!cleaned) throw new AppError(`${label} cannot be empty.`, 400)
+  if (cleaned.length > max) throw new AppError(`${label} must be ${max} characters or fewer.`, 400)
+  return cleaned
+}
+
+// With an access token, every query runs as that user, so the database's
+// Row Level Security policies apply. Without one it is the anonymous role.
+export function getSupabaseClient(accessToken) {
   const url = process.env.SUPABASE_URL
-  const key = process.env.API_URL
+  const key = process.env.SUPABASE_ANON_KEY
   if (!url || !key) {
-    throw new Error('Missing SUPABASE_URL or API_URL in .env')
+    throw new Error('Missing SUPABASE_URL or SUPABASE_ANON_KEY in .env')
   }
-  return createClient(url, key)
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : {}
+  })
 }
 
 export class SupabaseListManager {
@@ -85,10 +100,9 @@ export class SupabaseListManager {
   }
 
   async createList(ownerId, name) {
-    const cleaned = (name ?? '').trim()
-    if (!cleaned) {
-      throw new AppError('List name cannot be empty.', 400)
-    }
+    const cleaned = clean(name, 'List name', NAME_MAX)
+
+    if (!isValidUuid(ownerId)) throw new AppError('Not allowed.', 403)
 
     const { data, error } = await this.client
       .from('todo_lists')
@@ -109,10 +123,7 @@ export class SupabaseListManager {
   }
 
   async renameList(ownerId, listId, newName) {
-    const cleaned = (newName ?? '').trim()
-    if (!cleaned) {
-      throw new AppError('List name cannot be empty.', 400)
-    }
+    const cleaned = clean(newName, 'List name', NAME_MAX)
 
     await this._verifyListOwner(ownerId, listId)
 
@@ -140,10 +151,7 @@ export class SupabaseListManager {
   //  Items 
 
   async addItem(ownerId, listId, text) {
-    const cleaned = (text ?? '').trim()
-    if (!cleaned) {
-      throw new AppError('Item text cannot be empty.', 400)
-    }
+    const cleaned = clean(text, 'Item text', TEXT_MAX)
 
     await this._verifyListOwner(ownerId, listId)
 
@@ -158,10 +166,7 @@ export class SupabaseListManager {
   }
 
   async editItem(ownerId, listId, itemId, newText) {
-    const cleaned = (newText ?? '').trim()
-    if (!cleaned) {
-      throw new AppError('Item text cannot be empty.', 400)
-    }
+    const cleaned = clean(newText, 'Item text', TEXT_MAX)
 
     await this._verifyListOwner(ownerId, listId)
     if (!isValidUuid(itemId)) {
@@ -209,6 +214,20 @@ export class SupabaseListManager {
 
     if (updateError) throw new AppError(updateError.message, 500)
     return { id: itemId, item_id: itemId, done: newState }
+  }
+
+  async clearCompleted(ownerId, listId) {
+    await this._verifyListOwner(ownerId, listId)
+
+    const { data, error } = await this.client
+      .from('todo_items')
+      .delete()
+      .eq('list_id', listId)
+      .eq('done', true)
+      .select('id')
+
+    if (error) throw new AppError(error.message, 500)
+    return { removed: data?.length ?? 0 }
   }
 
   async deleteItem(ownerId, listId, itemId) {
