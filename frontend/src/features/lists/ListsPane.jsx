@@ -7,14 +7,7 @@ function getOpenCount(list) {
   return items.filter((item) => !(item.is_done ?? item.done)).length
 }
 
-export default function ListsPane({
-  lists,
-  selectedId,
-  onSelect,
-  onCreate,
-  onRename,
-  onDelete
-}) {
+export default function ListsPane({ lists, selectedId, onSelect, onCreate, onRename, onDelete }) {
   const [newName, setNewName] = useState('')
   const [editingId, setEditingId] = useState(null)
   const [editingName, setEditingName] = useState('')
@@ -23,12 +16,10 @@ export default function ListsPane({
     e.preventDefault()
     const trimmed = newName.trim()
     if (!trimmed) return
-    await onCreate(trimmed)
-    setNewName('')
+    if (await onCreate(trimmed)) setNewName('')
   }
 
-  function startRename(e, list) {
-    e.stopPropagation()
+  function startRename(list) {
     setEditingId(list.id)
     setEditingName(list.name)
   }
@@ -37,24 +28,24 @@ export default function ListsPane({
     e.preventDefault()
     const trimmed = editingName.trim()
     if (!trimmed) return
-    await onRename(listId, trimmed)
-    setEditingId(null)
+    if (await onRename(listId, trimmed)) setEditingId(null)
   }
 
-  async function handleDelete(e, list) {
-    e.stopPropagation()
-    if (!window.confirm(`Delete "${list.name}" and all its items?`)) return
+  async function handleDelete(list) {
+    if (!window.confirm(`Delete "${list.name}" and all its items? This cannot be undone.`)) return
     await onDelete(list.id)
   }
 
   return (
     <div className="pane-content">
-      <h2>My Lists</h2>
+      <h2>My lists</h2>
 
       <form className="inline-form" onSubmit={handleCreate}>
         <input
           type="text"
-          placeholder="New list name..."
+          aria-label="New list name"
+          placeholder="New list name…"
+          maxLength={100}
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
         />
@@ -62,53 +53,46 @@ export default function ListsPane({
       </form>
 
       {lists.length === 0 ? (
-        <p className="muted">No lists yet. Create one above.</p>
+        <p className="muted">No lists yet. Name your first list above to get started.</p>
       ) : (
         <ul className="list-nav">
           {lists.map((list) => {
             const isSelected = list.id === selectedId
-            const openCount = getOpenCount(list)
-
             return (
-              <li
-                key={list.id}
-                className={`list-row ${isSelected ? 'selected' : ''}`}
-                onClick={() => onSelect(list.id)}
-              >
+              <li key={list.id} className={`list-row ${isSelected ? 'selected' : ''}`}>
                 {editingId === list.id ? (
-                  <form
-                    className="inline-form"
-                    onSubmit={(e) => submitRename(e, list.id)}
-                    onClick={(e) => e.stopPropagation()}
-                  >
+                  <form className="inline-form" onSubmit={(e) => submitRename(e, list.id)}>
                     <input
                       type="text"
+                      aria-label="List name"
+                      maxLength={100}
                       value={editingName}
                       onChange={(e) => setEditingName(e.target.value)}
                       autoFocus
                     />
                     <button type="submit">Save</button>
-                    <button type="button" onClick={() => setEditingId(null)}>
+                    <button type="button" className="secondary" onClick={() => setEditingId(null)}>
                       Cancel
                     </button>
                   </form>
                 ) : (
                   <>
-                    <span className="list-name">
-                      {list.name}
-                      <span className="badge" title="Open items">
-                        {openCount}
+                    <button
+                      type="button"
+                      className="list-select"
+                      aria-current={isSelected ? 'true' : undefined}
+                      onClick={() => onSelect(list.id)}
+                    >
+                      <span className="list-name">{list.name}</span>
+                      <span className="badge" title="Open items" aria-label={`${getOpenCount(list)} open items`}>
+                        {getOpenCount(list)}
                       </span>
-                    </span>
+                    </button>
                     <div className="row-actions">
-                      <button type="button" onClick={(e) => startRename(e, list)}>
+                      <button type="button" className="secondary" aria-label={`Rename ${list.name}`} onClick={() => startRename(list)}>
                         Rename
                       </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        onClick={(e) => handleDelete(e, list)}
-                      >
+                      <button type="button" className="danger" aria-label={`Delete ${list.name}`} onClick={() => handleDelete(list)}>
                         Delete
                       </button>
                     </div>

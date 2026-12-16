@@ -20,7 +20,7 @@ function App() {
   const guest = (el) => (session ? <Navigate to="/" replace /> : el)
 
   return (
-    <BrowserRouter>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <Routes>
         <Route path="/login" element={guest(<Login />)} />
         <Route path="/signup" element={guest(<SignUp />)} />

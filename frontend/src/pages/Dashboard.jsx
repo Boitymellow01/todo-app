@@ -33,13 +33,16 @@ export default function Dashboard({ user }) {
     loadLists()
   }, [])
 
+  // Runs an API call, then reloads. Returns true on success so forms only clear when it worked.
   async function runAction(fn, preferredId) {
     try {
       setError('')
       const result = await fn()
       await loadLists(preferredId ?? result?.id)
+      return true
     } catch (err) {
       setError(err.message)
+      return false
     }
   }
 
@@ -55,14 +58,14 @@ export default function Dashboard({ user }) {
     <div className="dashboard">
       <header>
         <strong>To-Do Lists</strong>
-        <span>{user.email}</span>
-        <button onClick={logOut}>Log out</button>
+        <span title="Signed in as">{user.email}</span>
+        <button type="button" onClick={logOut}>Log out</button>
       </header>
 
       {error && (
         <div className="error-banner">
           <span>{error}</span>
-          <button type="button" onClick={() => setError('')}>✕</button>
+          <button type="button" aria-label="Dismiss error" onClick={() => setError('')}>✕</button>
         </div>
       )}
 
@@ -125,6 +128,9 @@ export default function Dashboard({ user }) {
                 () => api(`/lists/${listId}/items/${itemId}`, { method: 'DELETE' }),
                 listId
               )
+            }
+            onClearCompleted={(listId) =>
+              runAction(() => api(`/lists/${listId}/completed`, { method: 'DELETE' }), listId)
             }
           />
         </main>
